@@ -350,11 +350,11 @@ export class GameScene extends Phaser.Scene {
       
       const hookState: HookState = this.hook.getState();
       if (hookState === HookState.RETURNING) {
-        this.miner.onHookReturning(this.hook['attachedMineralWeight'] > 0);
+        this.miner.onHookReturning(this.hook.hasAttachedMineral());
       }
       
-      const hookPos: { x: number; y: number } = this.hook.getHookPosition();
-      const hitMineral: Mineral | null = this.mineralManager.checkCollision(hookPos.x, hookPos.y);
+      const hookPos: { x: number; y: number } = this.hook.getHookCollisionPoint();
+      const hitMineral: Mineral | null = this.mineralManager.checkCollision(hookPos.x, hookPos.y, 15);
       
       if (hitMineral) {
         this.handleMineralCollision(hitMineral);
