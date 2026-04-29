@@ -320,6 +320,18 @@ export class MineralManager {
     return null;
   }
 
+  public getMineralSprite(mineral: Mineral): Phaser.GameObjects.GameObject | undefined {
+    return this.mineralSprites.get(mineral.id);
+  }
+
+  public detachMineral(mineral: Mineral): void {
+    const index: number = this.minerals.findIndex((m: Mineral) => m.id === mineral.id);
+    if (index !== -1) {
+      this.minerals.splice(index, 1);
+    }
+    this.mineralSprites.delete(mineral.id);
+  }
+
   public removeMineral(mineral: Mineral): void {
     const index: number = this.minerals.findIndex((m: Mineral) => m.id === mineral.id);
     if (index !== -1) {

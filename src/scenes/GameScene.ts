@@ -365,13 +365,23 @@ export class GameScene extends Phaser.Scene {
   private handleMineralCollision(mineral: Mineral): void {
     this.soundManager.playCollect(mineral.type);
     this.showScorePopup(mineral.value, mineral.x, mineral.y);
-    this.addScore(mineral.value);
-    this.hook.attachMineral(mineral.value, mineral.weight);
     
     if (mineral.type === MineralType.DYNAMITE) {
+      this.addScore(mineral.value);
+      this.hook.attachMineral(mineral.value, mineral.weight);
       this.mineralManager.playExplosion(mineral, () => {});
     } else {
-      this.mineralManager.playCollectAnimation(mineral, () => {});
+      const sprite: Phaser.GameObjects.GameObject | undefined = this.mineralManager.getMineralSprite(mineral);
+      if (sprite && sprite instanceof Phaser.GameObjects.Container) {
+        sprite.setDepth(3);
+        this.mineralManager.detachMineral(mineral);
+        this.hook.attachMineralWithSprite(mineral.value, mineral.weight, mineral, sprite);
+        this.addScore(mineral.value);
+      } else {
+        this.addScore(mineral.value);
+        this.hook.attachMineral(mineral.value, mineral.weight);
+        this.mineralManager.playCollectAnimation(mineral, () => {});
+      }
     }
   }
 

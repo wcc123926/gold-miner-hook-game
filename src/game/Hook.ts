@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { degToRad } from '../utils';
+import { Mineral } from '../types';
 
 export enum HookState {
   IDLE = 'idle',
@@ -13,17 +14,19 @@ export class Hook {
   private anchorX: number;
   private anchorY: number;
   private angle: number = 0;
-  private angleSpeed: number = 1.5;
+  private angleSpeed: number = 1.2;
   private angleDirection: number = 1;
   private maxAngle: number = 70;
   private minAngle: number = -70;
   
-  private rope!: Phaser.GameObjects.Line;
+  private ropeLines: Phaser.GameObjects.Line[] = [];
   private hookContainer!: Phaser.GameObjects.Container;
-  private hookBase!: Phaser.GameObjects.Rectangle;
-  private hookLeft!: Phaser.GameObjects.Triangle;
-  private hookRight!: Phaser.GameObjects.Triangle;
+  
+  private hookBody!: Phaser.GameObjects.Rectangle;
+  private hookCurveOuter!: Phaser.GameObjects.Arc;
+  private hookCurveInner!: Phaser.GameObjects.Arc;
   private hookTip!: Phaser.GameObjects.Triangle;
+  private hookEye!: Phaser.GameObjects.Arc;
   private hookShine!: Phaser.GameObjects.Arc;
   
   private currentLength: number = 0;
@@ -35,6 +38,9 @@ export class Hook {
   private state: HookState = HookState.SWINGING;
   private attachedMineralWeight: number = 0;
   private attachedMineralValue: number = 0;
+  private attachedMineral: Mineral | null = null;
+  private attachedMineralSprite: Phaser.GameObjects.GameObject | null = null;
+  
   private onHookReturn?: (mineralValue: number, mineralWeight: number) => void;
   private onMiss?: () => void;
   
@@ -47,75 +53,105 @@ export class Hook {
     this.createGraphics();
   }
 
+  private getWeightFactor(weight: number): number {
+    if (weight <= 1) {
+      return 0.95;
+    } else if (weight <= 2) {
+      return 0.85;
+    } else if (weight <= 4) {
+      return 0.65;
+    } else if (weight <= 7) {
+      return 0.4;
+    } else if (weight <= 10) {
+      return 0.25;
+    } else {
+      return 0.15;
+    }
+  }
+
   private createGraphics(): void {
-    this.rope = this.scene.add.line(
-      this.anchorX, this.anchorY,
-      0, 0, 0, 0,
-      0x8B4513, 1
-    );
-    this.rope.setLineWidth(3);
-    this.rope.setOrigin(0, 0);
-    this.rope.setDepth(1);
+    const ropeColors: number[] = [0x8B4513, 0xA0522D, 0x654321];
+    const ropeWidths: number[] = [3, 1.5, 1.5];
+    const ropeOffsets: number[] = [0, -1.5, 1.5];
     
-    const ropeStrand1: Phaser.GameObjects.Line = this.scene.add.line(
-      this.anchorX, this.anchorY,
-      0, 0, 0, 0,
-      0xA0522D, 0.8
-    );
-    ropeStrand1.setLineWidth(1.5);
-    ropeStrand1.setOrigin(0, 0);
-    ropeStrand1.setDepth(1);
-    
-    const ropeStrand2: Phaser.GameObjects.Line = this.scene.add.line(
-      this.anchorX, this.anchorY,
-      0, 0, 0, 0,
-      0x654321, 0.6
-    );
-    ropeStrand2.setLineWidth(1.5);
-    ropeStrand2.setOrigin(0, 0);
-    ropeStrand2.setDepth(1);
+    for (let i: number = 0; i < 3; i++) {
+      const rope: Phaser.GameObjects.Line = this.scene.add.line(
+        this.anchorX + ropeOffsets[i], this.anchorY,
+        0, 0, 0, 0,
+        ropeColors[i], 1
+      );
+      rope.setLineWidth(ropeWidths[i]);
+      rope.setOrigin(0, 0);
+      rope.setDepth(1);
+      this.ropeLines.push(rope);
+    }
     
     this.hookContainer = this.scene.add.container(0, 0);
     this.hookContainer.setDepth(2);
     
-    const hookSize: number = 14;
+    const hookSize: number = 18;
     
-    this.hookBase = this.scene.add.rectangle(0, 0, hookSize * 0.6, hookSize * 0.4, 0x4A4A4A);
-    this.hookBase.setStrokeStyle(2, 0x2F2F2F);
+    this.hookEye = this.scene.add.circle(0, -hookSize * 0.3, hookSize * 0.25, 0x5A5A5A);
+    this.hookEye.setStrokeStyle(2, 0x2F2F2F);
+    this.hookEye.setAlpha(0.9);
     
-    this.hookLeft = this.scene.add.triangle(
-      -hookSize * 0.5, hookSize * 0.1,
-      0, 0,
-      -hookSize * 0.3, hookSize * 0.8,
-      -hookSize * 0.6, hookSize * 0.3,
-      0x5A5A5A
-    );
-    this.hookLeft.setStrokeStyle(2, 0x2F2F2F);
+    const innerEye: Phaser.GameObjects.Arc = this.scene.add.circle(0, -hookSize * 0.3, hookSize * 0.12, 0x3A3A3A);
     
-    this.hookRight = this.scene.add.triangle(
-      hookSize * 0.5, hookSize * 0.1,
-      0, 0,
-      hookSize * 0.3, hookSize * 0.8,
-      hookSize * 0.6, hookSize * 0.3,
-      0x5A5A5A
-    );
-    this.hookRight.setStrokeStyle(2, 0x2F2F2F);
+    this.hookBody = this.scene.add.rectangle(0, hookSize * 0.05, hookSize * 0.35, hookSize * 0.5, 0x6A6A6A);
+    this.hookBody.setStrokeStyle(2, 0x2F2F2F);
+    
+    const hookCurveOuterGraphics: Phaser.GameObjects.Graphics = this.scene.add.graphics();
+    hookCurveOuterGraphics.fillStyle(0x6A6A6A, 1);
+    hookCurveOuterGraphics.lineStyle(4, 0x6A6A6A, 1);
+    hookCurveOuterGraphics.beginPath();
+    hookCurveOuterGraphics.arc(0, hookSize * 0.5, hookSize * 0.55 * 1.2, 0, Math.PI * 0.7, false);
+    hookCurveOuterGraphics.arc(0, hookSize * 0.5, hookSize * 0.35 * 1.2, Math.PI * 0.7, 0, true);
+    hookCurveOuterGraphics.closePath();
+    hookCurveOuterGraphics.fillPath();
+    hookCurveOuterGraphics.strokePath();
+    
+    const hookCurveInnerGraphics: Phaser.GameObjects.Graphics = this.scene.add.graphics();
+    hookCurveInnerGraphics.fillStyle(0x4A4A4A, 1);
+    hookCurveInnerGraphics.beginPath();
+    hookCurveInnerGraphics.arc(0, hookSize * 0.5, hookSize * 0.35 * 1.2, 0, Math.PI * 0.65, false);
+    hookCurveInnerGraphics.arc(0, hookSize * 0.5, hookSize * 0.18 * 1.2, Math.PI * 0.65, 0, true);
+    hookCurveInnerGraphics.closePath();
+    hookCurveInnerGraphics.fillPath();
+    
+    const hookCurveContainer: Phaser.GameObjects.Container = this.scene.add.container(0, 0);
+    hookCurveContainer.add([hookCurveOuterGraphics, hookCurveInnerGraphics]);
     
     this.hookTip = this.scene.add.triangle(
-      0, hookSize * 0.6,
-      0, hookSize,
-      -hookSize * 0.2, hookSize * 0.4,
-      hookSize * 0.2, hookSize * 0.4,
-      0x6A6A6A
+      hookSize * 0.45, hookSize * 0.6,
+      hookSize * 0.6, hookSize * 0.55,
+      hookSize * 0.55, hookSize * 0.85,
+      hookSize * 0.35, hookSize * 0.7,
+      0x7A7A7A
     );
     this.hookTip.setStrokeStyle(2, 0x2F2F2F);
     
-    this.hookShine = this.scene.add.circle(-hookSize * 0.2, -hookSize * 0.1, hookSize * 0.15, 0xC0C0C0);
+    const tipHighlight: Phaser.GameObjects.Arc = this.scene.add.circle(hookSize * 0.5, hookSize * 0.75, hookSize * 0.08, 0x9A9A9A);
+    tipHighlight.setAlpha(0.7);
+    
+    this.hookShine = this.scene.add.circle(-hookSize * 0.1, -hookSize * 0.1, hookSize * 0.12, 0xB0B0B0);
     this.hookShine.setAlpha(0.6);
     
+    const directionIndicator: Phaser.GameObjects.Triangle = this.scene.add.triangle(
+      0, hookSize * 0.2,
+      0, hookSize * 0.05,
+      -hookSize * 0.1, hookSize * 0.15,
+      hookSize * 0.1, hookSize * 0.15,
+      0xFFD700
+    );
+    directionIndicator.setAlpha(0.5);
+    
     this.hookContainer.add([
-      this.hookBase, this.hookLeft, this.hookRight, 
-      this.hookTip, this.hookShine
+      this.hookEye, innerEye,
+      this.hookBody,
+      hookCurveContainer,
+      this.hookTip, tipHighlight,
+      this.hookShine,
+      directionIndicator
     ]);
     
     this.updateHookPosition();
@@ -129,14 +165,59 @@ export class Hook {
     const hookX: number = this.anchorX + Math.sin(rad) * effectiveLength;
     const hookY: number = this.anchorY + Math.cos(rad) * effectiveLength;
 
-    this.rope.setTo(0, 0, Math.sin(rad) * this.currentLength, Math.cos(rad) * this.currentLength);
+    for (let i: number = 0; i < this.ropeLines.length; i++) {
+      const offsets: number[] = [0, -1.5, 1.5];
+      const ropeX: number = this.anchorX + offsets[i] * Math.cos(rad);
+      const ropeY: number = this.anchorY - offsets[i] * Math.sin(rad);
+      
+      this.ropeLines[i].setPosition(ropeX, ropeY);
+      this.ropeLines[i].setTo(0, 0, Math.sin(rad) * this.currentLength, Math.cos(rad) * this.currentLength);
+    }
+    
     this.hookContainer.setPosition(hookX, hookY);
     this.hookContainer.setRotation(rad);
     
     if (this.state === HookState.SWINGING) {
-      const scale: number = 1 + Math.sin(this.swingBobOffset * 2) * 0.02;
+      const scale: number = 1 + Math.sin(this.swingBobOffset * 2) * 0.015;
       this.hookContainer.setScale(scale);
     }
+    
+    if (this.attachedMineralSprite && this.state === HookState.RETURNING) {
+      this.updateAttachedMineralPosition();
+    }
+  }
+
+  private updateAttachedMineralPosition(): void {
+    if (!this.attachedMineralSprite || !this.attachedMineral) return;
+    
+    const rad: number = degToRad(this.angle);
+    const hookX: number = this.anchorX + Math.sin(rad) * this.currentLength;
+    const hookY: number = this.anchorY + Math.cos(rad) * this.currentLength;
+    
+    const mineralRad: number = rad + Math.PI / 2;
+    const offset: number = this.attachedMineral.size * 0.6;
+    const mineralX: number = hookX + Math.cos(mineralRad) * offset;
+    const mineralY: number = hookY + Math.sin(mineralRad) * offset;
+    
+    if (this.attachedMineralSprite instanceof Phaser.GameObjects.Container) {
+      this.attachedMineralSprite.setPosition(mineralX, mineralY);
+      this.attachedMineralSprite.setRotation(mineralRad + this.attachedMineral.rotation);
+    }
+  }
+
+  public attachMineralWithSprite(
+    value: number, 
+    weight: number, 
+    mineral: Mineral,
+    sprite: Phaser.GameObjects.GameObject
+  ): void {
+    if (this.state !== HookState.SHOOTING) return;
+    
+    this.attachedMineralValue = value;
+    this.attachedMineralWeight = weight;
+    this.attachedMineral = mineral;
+    this.attachedMineralSprite = sprite;
+    this.startReturning(value, weight);
   }
 
   public update(): void {
@@ -179,8 +260,8 @@ export class Hook {
   private animateHookShoot(): void {
     this.scene.tweens.add({
       targets: this.hookContainer,
-      scale: { from: 1, to: 1.3 },
-      duration: 100,
+      scale: { from: 1, to: 1.25 },
+      duration: 120,
       yoyo: true,
       ease: 'Power2'
     });
@@ -216,17 +297,28 @@ export class Hook {
     this.state = HookState.RETURNING;
     
     if (weight > 0) {
-      const weightFactor: number = 1 / (1 + weight * 0.12);
+      const weightFactor: number = this.getWeightFactor(weight);
       this.currentReturnSpeed = this.baseReturnSpeed * weightFactor;
       
       this.scene.tweens.add({
         targets: this.hookContainer,
-        scaleY: { from: 1, to: 0.85 },
-        scaleX: { from: 1, to: 1.15 },
-        duration: 150,
+        scaleY: { from: 1, to: 0.88 },
+        scaleX: { from: 1, to: 1.12 },
+        duration: 200,
         yoyo: true,
         ease: 'Elastic.Out'
       });
+      
+      for (const rope of this.ropeLines) {
+        this.scene.tweens.add({
+          targets: rope,
+          scaleY: { from: 1, to: 0.95 },
+          duration: 300,
+          yoyo: true,
+          repeat: -1,
+          ease: 'Sine.easeInOut'
+        });
+      }
     }
   }
 
@@ -238,10 +330,21 @@ export class Hook {
     this.attachedMineralValue = 0;
     this.attachedMineralWeight = 0;
     
+    if (this.attachedMineralSprite) {
+      this.attachedMineralSprite.destroy();
+      this.attachedMineralSprite = null;
+    }
+    this.attachedMineral = null;
+    
+    for (const rope of this.ropeLines) {
+      this.scene.tweens.killTweensOf(rope);
+      rope.setScale(1);
+    }
+    
     this.scene.tweens.add({
       targets: this.hookContainer,
-      scale: { from: 0.9, to: 1 },
-      duration: 200,
+      scale: { from: 0.92, to: 1 },
+      duration: 250,
       ease: 'Elastic.Out'
     });
     
@@ -276,8 +379,17 @@ export class Hook {
     return this.state;
   }
 
+  public hasAttachedMineral(): boolean {
+    return this.attachedMineralWeight > 0;
+  }
+
   public destroy(): void {
-    this.rope.destroy();
+    for (const rope of this.ropeLines) {
+      rope.destroy();
+    }
     this.hookContainer.destroy();
+    if (this.attachedMineralSprite) {
+      this.attachedMineralSprite.destroy();
+    }
   }
 }
