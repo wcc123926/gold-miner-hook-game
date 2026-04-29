@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
-import { Hook } from './Hook';
-import { MineralManager } from './MineralManager';
-import { SoundManager } from './SoundManager';
+import { Hook } from '../game/Hook';
+import { MineralManager } from '../game/MineralManager';
+import { SoundManager } from '../game/SoundManager';
 import { GameState, LevelConfig, LEVEL_CONFIGS, Mineral, MineralType, MINERAL_CONFIGS } from '../types';
 
 export class GameScene extends Phaser.Scene {
@@ -25,6 +25,7 @@ export class GameScene extends Phaser.Scene {
   private shootButton!: Phaser.GameObjects.Rectangle;
   private restartButton!: Phaser.GameObjects.Rectangle;
   private nextLevelButton!: Phaser.GameObjects.Rectangle;
+  private nextLevelText!: Phaser.GameObjects.Text;
   
   private scorePopupTween: Phaser.Tweens.Tween | null = null;
   private scorePopupText: Phaser.GameObjects.Text | null = null;
@@ -175,11 +176,11 @@ export class GameScene extends Phaser.Scene {
     this.nextLevelButton.setInteractive();
     this.nextLevelButton.setVisible(false);
 
-    const nextLevelText = this.add.text(width * 0.75, 0, '下一关', { ...buttonStyle, fontSize: '14px' });
-    nextLevelText.setOrigin(0.5);
-    nextLevelText.setVisible(false);
+    this.nextLevelText = this.add.text(width * 0.75, 0, '下一关', { ...buttonStyle, fontSize: '14px' });
+    this.nextLevelText.setOrigin(0.5);
+    this.nextLevelText.setVisible(false);
 
-    this.controlButtons.add([this.nextLevelButton, nextLevelText]);
+    this.controlButtons.add([this.nextLevelButton, this.nextLevelText]);
   }
 
   private createInputHandlers(): void {
@@ -262,25 +263,18 @@ export class GameScene extends Phaser.Scene {
 
   private handleMineralCollision(mineral: Mineral): void {
     this.soundManager.playCollect(mineral.type);
-
-    const config = MINERAL_CONFIGS[mineral.type];
+    this.showScorePopup(mineral.value, mineral.x, mineral.y);
+    this.addScore(mineral.value);
+    this.hook.attachMineral(mineral.value, mineral.weight);
     
     if (mineral.type === MineralType.DYNAMITE) {
-      this.mineralManager.playExplosion(mineral, () => {
-        this.addScore(mineral.value, mineral.type);
-        this.hook.attachMineral(mineral.value, mineral.weight);
-      });
+      this.mineralManager.playExplosion(mineral, () => {});
     } else {
-      this.mineralManager.playCollectAnimation(mineral, () => {
-        this.addScore(mineral.value, mineral.type);
-        this.hook.attachMineral(mineral.value, mineral.weight);
-      });
+      this.mineralManager.playCollectAnimation(mineral, () => {});
     }
-
-    this.showScorePopup(mineral.value, mineral.x, mineral.y);
   }
 
-  private addScore(value: number, type: MineralType): void {
+  private addScore(value: number): void {
     this.gameState.score += value;
     if (this.gameState.score < 0) {
       this.gameState.score = 0;
@@ -397,11 +391,7 @@ export class GameScene extends Phaser.Scene {
 
     if (isWin) {
       this.nextLevelButton.setVisible(true);
-      this.nextLevelButton.parentContainer?.list.forEach((child) => {
-        if (child instanceof Phaser.GameObjects.Text) {
-          child.setVisible(true);
-        }
-      });
+      this.nextLevelText.setVisible(true);
     }
   }
 

@@ -23,6 +23,7 @@ export class Hook {
   private isShooting: boolean = false;
   private isReturning: boolean = false;
   private attachedMineralWeight: number = 0;
+  private attachedMineralValue: number = 0;
   private onHookReturn?: (mineralValue: number, mineralWeight: number) => void;
   private onMiss?: () => void;
 
@@ -105,6 +106,7 @@ export class Hook {
   public attachMineral(value: number, weight: number): void {
     if (!this.isShooting) return;
     
+    this.attachedMineralValue = value;
     this.attachedMineralWeight = weight;
     this.startReturning(value, weight);
   }
@@ -122,12 +124,18 @@ export class Hook {
   private finishReturning(): void {
     this.isReturning = false;
     this.currentLength = 0;
+    const value = this.attachedMineralValue;
     const weight = this.attachedMineralWeight;
+    this.attachedMineralValue = 0;
     this.attachedMineralWeight = 0;
     this.updateHookPosition();
     
     if (this.onHookReturn) {
-      this.onHookReturn(weight > 0 ? (this.onHookReturn as any).mineralValue : 0, weight);
+      this.onHookReturn(value, weight);
+    }
+    
+    if (weight === 0 && this.onMiss) {
+      this.onMiss();
     }
   }
 
@@ -145,18 +153,6 @@ export class Hook {
 
   public isActive(): boolean {
     return this.isShooting || this.isReturning;
-  }
-
-  public setHookReturnCallback(callback: (value: number, weight: number) => void): void {
-    this.onHookReturn = callback;
-  }
-
-  public setMissCallback(callback: () => void): void {
-    this.onMiss = callback;
-  }
-
-  public setMineralValue(value: number): void {
-    (this.onHookReturn as any).mineralValue = value;
   }
 
   public destroy(): void {
