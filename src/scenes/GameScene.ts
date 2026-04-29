@@ -23,9 +23,14 @@ export class GameScene extends Phaser.Scene {
   
   private controlButtons!: Phaser.GameObjects.Container;
   private shootButton!: Phaser.GameObjects.Rectangle;
+  private shootButtonText!: Phaser.GameObjects.Text;
   private restartButton!: Phaser.GameObjects.Rectangle;
-  private nextLevelButton!: Phaser.GameObjects.Rectangle;
-  private nextLevelText!: Phaser.GameObjects.Text;
+  private restartButtonText!: Phaser.GameObjects.Text;
+  
+  private resultOverlay!: Phaser.GameObjects.Rectangle | null;
+  private resultPanel!: Phaser.GameObjects.Container | null;
+  private resultRestartButton!: Phaser.GameObjects.Rectangle | null;
+  private resultNextButton!: Phaser.GameObjects.Rectangle | null;
   
   private scorePopupTween: Phaser.Tweens.Tween | null = null;
   private scorePopupText: Phaser.GameObjects.Text | null = null;
@@ -47,6 +52,11 @@ export class GameScene extends Phaser.Scene {
       isGameOver: false,
       isLevelComplete: false
     };
+    
+    this.resultOverlay = null;
+    this.resultPanel = null;
+    this.resultRestartButton = null;
+    this.resultNextButton = null;
   }
 
   create(): void {
@@ -67,52 +77,71 @@ export class GameScene extends Phaser.Scene {
 
     const skyGradient = this.add.graphics();
     skyGradient.fillGradientStyle(0x87CEEB, 0x4682B4, 0x4682B4, 0x87CEEB, 1);
-    skyGradient.fillRect(0, 0, width, height * 0.3);
+    skyGradient.fillRect(0, 0, width, 85);
 
     const groundGradient = this.add.graphics();
     groundGradient.fillGradientStyle(0x8B4513, 0x654321, 0x654321, 0x8B4513, 1);
-    groundGradient.fillRect(0, height * 0.3, width, height * 0.7);
+    groundGradient.fillRect(0, 85, width, height - 85);
 
-    const border = this.add.graphics();
-    border.lineStyle(4, 0x5D4037, 1);
-    border.strokeRect(2, 2, width - 4, height - 4);
+    const mineBorder = this.add.graphics();
+    mineBorder.lineStyle(4, 0x5D4037, 1);
+    mineBorder.strokeRect(10, 85, width - 20, height - 200);
+
+    const mineCorner = this.add.graphics();
+    mineCorner.fillStyle(0x4E342E, 1);
+    mineCorner.fillRect(0, 0, width, 85);
+    mineCorner.fillRect(0, height - 115, width, 115);
+
+    const topBorder = this.add.graphics();
+    topBorder.lineStyle(2, 0xF39C12, 1);
+    topBorder.strokeRect(5, 5, width - 10, 75);
   }
 
   private createTopPanel(): void {
     const width = this.scale.width;
-    const height = this.scale.height;
 
     this.topPanel = this.add.container(0, 0);
 
-    const panelBg = this.add.rectangle(width / 2, 50, width - 20, 80, 0x2C3E50, 0.9);
-    panelBg.setStrokeStyle(3, 0xF39C12);
-    this.topPanel.add(panelBg);
-
     const style: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: 'Arial',
-      fontSize: '18px',
+      fontSize: '16px',
       color: '#FFFFFF',
       fontStyle: 'bold'
     };
 
-    this.levelText = this.add.text(width * 0.1, 50, `关卡: ${this.gameState.currentLevel}`, style);
+    const restartBg = this.add.rectangle(width - 85, 42, 150, 50, 0xE74C3C);
+    restartBg.setStrokeStyle(3, 0xC0392B);
+    restartBg.setInteractive();
+    this.restartButton = restartBg;
+
+    const restartText = this.add.text(width - 85, 42, '重新开始', { ...style, fontSize: '18px' });
+    restartText.setOrigin(0.5);
+    this.restartButtonText = restartText;
+
+    this.topPanel.add([restartBg, restartText]);
+
+    this.levelText = this.add.text(80, 42, `关卡 ${this.gameState.currentLevel}`, style);
     this.levelText.setOrigin(0.5);
     this.topPanel.add(this.levelText);
 
-    this.scoreText = this.add.text(width * 0.3, 50, `得分: 0`, style);
+    this.scoreText = this.add.text(220, 42, `得分: 0`, { ...style, fontSize: '20px' });
     this.scoreText.setOrigin(0.5);
     this.topPanel.add(this.scoreText);
 
-    this.targetScoreText = this.add.text(width * 0.5, 50, `目标: ${this.currentLevelConfig.targetScore}`, style);
-    this.targetScoreText.setOrigin(0.5);
+    this.targetScoreText = this.add.text(370, 42, `/ ${this.currentLevelConfig.targetScore}`, { ...style, fontSize: '16px', color: '#AAAAAA' });
+    this.targetScoreText.setOrigin(0, 0.5);
     this.topPanel.add(this.targetScoreText);
 
-    this.timeText = this.add.text(width * 0.7, 50, `时间: ${this.gameState.timeLeft}s`, style);
+    this.timeText = this.add.text(520, 42, `时间: ${this.gameState.timeLeft}s`, { ...style, fontSize: '20px' });
     this.timeText.setOrigin(0.5);
     this.topPanel.add(this.timeText);
 
-    this.hintText = this.add.text(width * 0.85, 50, `空格/点击 发射`, { ...style, fontSize: '14px' });
-    this.hintText.setOrigin(0.5);
+    this.hintText = this.add.text(
+      width / 2, 0,
+      '空格 / 点击屏幕 / 点击下方按钮 发射钩子',
+      { ...style, fontSize: '12px', color: '#FFD700' }
+    );
+    this.hintText.setOrigin(0.5, 0);
     this.topPanel.add(this.hintText);
   }
 
@@ -124,7 +153,7 @@ export class GameScene extends Phaser.Scene {
       x: 20,
       y: 100,
       width: width - 40,
-      height: height - 250
+      height: height - 215
     });
 
     this.mineralManager.generateLevel(this.currentLevelConfig);
@@ -132,7 +161,7 @@ export class GameScene extends Phaser.Scene {
 
   private createHook(): void {
     const width = this.scale.width;
-    this.hook = new Hook(this, width / 2, 100);
+    this.hook = new Hook(this, width / 2, 85);
   }
 
   private createSoundManager(): void {
@@ -143,44 +172,25 @@ export class GameScene extends Phaser.Scene {
     const width = this.scale.width;
     const height = this.scale.height;
 
-    this.controlButtons = this.add.container(0, height - 120);
+    this.controlButtons = this.add.container(0, 0);
 
     const buttonStyle = {
       fontFamily: 'Arial',
-      fontSize: '16px',
+      fontSize: '24px',
       color: '#FFFFFF',
       fontStyle: 'bold'
     };
 
-    const shootBg = this.add.rectangle(width * 0.5, 0, 120, 50, 0x27AE60);
-    shootBg.setStrokeStyle(3, 0x2ECC71);
+    const shootBg = this.add.rectangle(width / 2, height - 55, width - 40, 80, 0x27AE60);
+    shootBg.setStrokeStyle(4, 0x2ECC71);
     shootBg.setInteractive();
 
-    const shootText = this.add.text(width * 0.5, 0, '发射钩子', buttonStyle);
+    const shootText = this.add.text(width / 2, height - 55, '🎯 发射钩子', buttonStyle);
     shootText.setOrigin(0.5);
 
     this.controlButtons.add([shootBg, shootText]);
     this.shootButton = shootBg;
-
-    this.restartButton = this.add.rectangle(width * 0.25, 0, 100, 40, 0xE74C3C);
-    this.restartButton.setStrokeStyle(2, 0xC0392B);
-    this.restartButton.setInteractive();
-
-    const restartText = this.add.text(width * 0.25, 0, '重新开始', { ...buttonStyle, fontSize: '14px' });
-    restartText.setOrigin(0.5);
-
-    this.controlButtons.add([this.restartButton, restartText]);
-
-    this.nextLevelButton = this.add.rectangle(width * 0.75, 0, 100, 40, 0x3498DB);
-    this.nextLevelButton.setStrokeStyle(2, 0x2980B9);
-    this.nextLevelButton.setInteractive();
-    this.nextLevelButton.setVisible(false);
-
-    this.nextLevelText = this.add.text(width * 0.75, 0, '下一关', { ...buttonStyle, fontSize: '14px' });
-    this.nextLevelText.setOrigin(0.5);
-    this.nextLevelText.setVisible(false);
-
-    this.controlButtons.add([this.nextLevelButton, this.nextLevelText]);
+    this.shootButtonText = shootText;
   }
 
   private createInputHandlers(): void {
@@ -188,8 +198,10 @@ export class GameScene extends Phaser.Scene {
       this.shootHook();
     });
 
-    this.input.on('pointerdown', () => {
-      this.shootHook();
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (pointer.y > 85 && pointer.y < this.scale.height - 115) {
+        this.shootHook();
+      }
     });
 
     this.shootButton.on('pointerdown', () => {
@@ -197,14 +209,25 @@ export class GameScene extends Phaser.Scene {
       this.shootHook();
     });
 
+    this.shootButton.on('pointerover', () => {
+      this.shootButton.setFillStyle(0x2ECC71);
+    });
+
+    this.shootButton.on('pointerout', () => {
+      this.shootButton.setFillStyle(0x27AE60);
+    });
+
     this.restartButton.on('pointerdown', () => {
       this.soundManager.playClick();
       this.restartGame();
     });
 
-    this.nextLevelButton.on('pointerdown', () => {
-      this.soundManager.playClick();
-      this.nextLevel();
+    this.restartButton.on('pointerover', () => {
+      this.restartButton.setFillStyle(0xC0392B);
+    });
+
+    this.restartButton.on('pointerout', () => {
+      this.restartButton.setFillStyle(0xE74C3C);
     });
   }
 
@@ -299,17 +322,22 @@ export class GameScene extends Phaser.Scene {
 
     this.scorePopupText = this.add.text(x, y, text, {
       fontFamily: 'Arial',
-      fontSize: '24px',
+      fontSize: '28px',
       color: color,
-      fontStyle: 'bold'
+      fontStyle: 'bold',
+      stroke: '#000000',
+      strokeThickness: 3
     });
     this.scorePopupText.setOrigin(0.5);
+    this.scorePopupText.setDepth(10);
 
     this.scorePopupTween = this.tweens.add({
       targets: this.scorePopupText,
-      y: y - 50,
+      y: y - 80,
       alpha: 0,
-      duration: 1000,
+      scale: 1.5,
+      duration: 1200,
+      ease: 'Power2',
       onComplete: () => {
         if (this.scorePopupText) {
           this.scorePopupText.destroy();
@@ -320,19 +348,23 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateUI(): void {
-    this.levelText.setText(`关卡: ${this.gameState.currentLevel}`);
+    this.levelText.setText(`关卡 ${this.gameState.currentLevel}`);
     this.scoreText.setText(`得分: ${this.gameState.score}`);
-    this.targetScoreText.setText(`目标: ${this.currentLevelConfig.targetScore}`);
+    this.targetScoreText.setText(`/ ${this.currentLevelConfig.targetScore}`);
     
     if (this.gameState.timeLeft <= 10) {
       this.timeText.setColor('#FF0000');
+      this.timeText.setFontSize(24);
     } else {
       this.timeText.setColor('#FFFFFF');
+      this.timeText.setFontSize(20);
     }
     this.timeText.setText(`时间: ${this.gameState.timeLeft}s`);
 
     if (this.gameState.score >= this.currentLevelConfig.targetScore) {
       this.scoreText.setColor('#00FF00');
+    } else {
+      this.scoreText.setColor('#FFFFFF');
     }
   }
 
@@ -342,11 +374,11 @@ export class GameScene extends Phaser.Scene {
     if (isWin) {
       this.gameState.isLevelComplete = true;
       this.soundManager.playWin();
-      this.showResultScreen('恭喜过关！', true);
+      this.showResultScreen('🎉 恭喜过关！', true);
     } else {
       this.gameState.isGameOver = true;
       this.soundManager.playLose();
-      this.showResultScreen('时间到！', false);
+      this.showResultScreen('⏱ 时间到！', false);
     }
   }
 
@@ -354,48 +386,115 @@ export class GameScene extends Phaser.Scene {
     const width = this.scale.width;
     const height = this.scale.height;
 
-    const overlay = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.7);
-    overlay.setDepth(100);
+    this.resultOverlay = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.85);
+    this.resultOverlay.setDepth(200);
+    this.resultOverlay.setInteractive();
 
-    const panel = this.add.container(width / 2, height / 2);
-    panel.setDepth(101);
+    this.resultPanel = this.add.container(width / 2, height / 2);
+    this.resultPanel.setDepth(201);
 
-    const panelBg = this.add.rectangle(0, 0, 300, 200, 0x2C3E50);
-    panelBg.setStrokeStyle(4, isWin ? 0x2ECC71 : 0xE74C3C);
-    panel.add(panelBg);
+    const panelWidth = Math.min(400, width - 40);
+    const panelHeight = isWin ? 280 : 220;
+
+    const panelBg = this.add.rectangle(0, 0, panelWidth, panelHeight, 0x2C3E50);
+    panelBg.setStrokeStyle(6, isWin ? 0x2ECC71 : 0xE74C3C);
+    this.resultPanel.add(panelBg);
 
     const titleStyle: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: 'Arial',
-      fontSize: '28px',
+      fontSize: '32px',
       color: isWin ? '#2ECC71' : '#E74C3C',
       fontStyle: 'bold'
     };
 
-    const titleText = this.add.text(0, -60, title, titleStyle);
+    const titleText = this.add.text(0, -panelHeight / 2 + 50, title, titleStyle);
     titleText.setOrigin(0.5);
-    panel.add(titleText);
+    this.resultPanel.add(titleText);
 
     const infoStyle: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: 'Arial',
-      fontSize: '18px',
+      fontSize: '20px',
       color: '#FFFFFF'
     };
 
     const scoreInfo = this.add.text(
-      0, 0,
+      0, -panelHeight / 2 + 100,
       `得分: ${this.gameState.score} / 目标: ${this.currentLevelConfig.targetScore}`,
       infoStyle
     );
     scoreInfo.setOrigin(0.5);
-    panel.add(scoreInfo);
+    this.resultPanel.add(scoreInfo);
+
+    const buttonWidth = 140;
+    const buttonHeight = 50;
+    const buttonY = panelHeight / 2 - 50;
+
+    const restartBg = this.add.rectangle(-panelWidth / 4, buttonY, buttonWidth, buttonHeight, 0xE74C3C);
+    restartBg.setStrokeStyle(4, 0xC0392B);
+    restartBg.setInteractive();
+    this.resultRestartButton = restartBg;
+
+    const restartText = this.add.text(-panelWidth / 4, buttonY, '重新开始', { ...infoStyle, fontStyle: 'bold' });
+    restartText.setOrigin(0.5);
+
+    this.resultPanel.add([restartBg, restartText]);
+
+    restartBg.on('pointerdown', () => {
+      this.soundManager.playClick();
+      this.closeResultScreen();
+      this.restartGame();
+    });
+
+    restartBg.on('pointerover', () => {
+      restartBg.setFillStyle(0xC0392B);
+    });
+
+    restartBg.on('pointerout', () => {
+      restartBg.setFillStyle(0xE74C3C);
+    });
 
     if (isWin) {
-      this.nextLevelButton.setVisible(true);
-      this.nextLevelText.setVisible(true);
+      const nextBg = this.add.rectangle(panelWidth / 4, buttonY, buttonWidth, buttonHeight, 0x3498DB);
+      nextBg.setStrokeStyle(4, 0x2980B9);
+      nextBg.setInteractive();
+      this.resultNextButton = nextBg;
+
+      const nextText = this.add.text(panelWidth / 4, buttonY, '下一关', { ...infoStyle, fontStyle: 'bold' });
+      nextText.setOrigin(0.5);
+
+      this.resultPanel.add([nextBg, nextText]);
+
+      nextBg.on('pointerdown', () => {
+        this.soundManager.playClick();
+        this.closeResultScreen();
+        this.nextLevel();
+      });
+
+      nextBg.on('pointerover', () => {
+        nextBg.setFillStyle(0x2980B9);
+      });
+
+      nextBg.on('pointerout', () => {
+        nextBg.setFillStyle(0x3498DB);
+      });
     }
   }
 
+  private closeResultScreen(): void {
+    if (this.resultPanel) {
+      this.resultPanel.destroy();
+      this.resultPanel = null;
+    }
+    if (this.resultOverlay) {
+      this.resultOverlay.destroy();
+      this.resultOverlay = null;
+    }
+    this.resultRestartButton = null;
+    this.resultNextButton = null;
+  }
+
   private restartGame(): void {
+    this.closeResultScreen();
     this.scene.start('GameScene', { level: 1 });
   }
 
@@ -411,29 +510,35 @@ export class GameScene extends Phaser.Scene {
   }
 
   private showFinalWinScreen(): void {
+    this.closeResultScreen();
+    
     const width = this.scale.width;
     const height = this.scale.height;
 
-    const overlay = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.8);
-    overlay.setDepth(200);
+    this.resultOverlay = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.9);
+    this.resultOverlay.setDepth(200);
+    this.resultOverlay.setInteractive();
 
-    const panel = this.add.container(width / 2, height / 2);
-    panel.setDepth(201);
+    this.resultPanel = this.add.container(width / 2, height / 2);
+    this.resultPanel.setDepth(201);
 
-    const panelBg = this.add.rectangle(0, 0, 350, 250, 0x2C3E50);
-    panelBg.setStrokeStyle(4, 0xF39C12);
-    panel.add(panelBg);
+    const panelWidth = Math.min(450, width - 40);
+    const panelHeight = 320;
+
+    const panelBg = this.add.rectangle(0, 0, panelWidth, panelHeight, 0x2C3E50);
+    panelBg.setStrokeStyle(6, 0xF39C12);
+    this.resultPanel.add(panelBg);
 
     const titleStyle: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: 'Arial',
-      fontSize: '32px',
+      fontSize: '36px',
       color: '#F39C12',
       fontStyle: 'bold'
     };
 
-    const titleText = this.add.text(0, -80, '🎉 通关啦！🎉', titleStyle);
+    const titleText = this.add.text(0, -panelHeight / 2 + 60, '🏆 全部通关！🏆', titleStyle);
     titleText.setOrigin(0.5);
-    panel.add(titleText);
+    this.resultPanel.add(titleText);
 
     const infoStyle: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: 'Arial',
@@ -442,19 +547,44 @@ export class GameScene extends Phaser.Scene {
     };
 
     const lines = [
-      `恭喜你完成了所有关卡！`,
+      '恭喜你完成了所有关卡！',
       `最终得分: ${this.gameState.score}`,
       `总关卡数: ${LEVEL_CONFIGS.length}`
     ];
 
     lines.forEach((line, index) => {
-      const text = this.add.text(0, -30 + index * 35, line, infoStyle);
+      const text = this.add.text(0, -panelHeight / 2 + 110 + index * 35, line, infoStyle);
       text.setOrigin(0.5);
-      panel.add(text);
+      this.resultPanel.add(text);
+    });
+
+    const restartBg = this.add.rectangle(0, panelHeight / 2 - 60, 180, 55, 0x3498DB);
+    restartBg.setStrokeStyle(4, 0x2980B9);
+    restartBg.setInteractive();
+    this.resultRestartButton = restartBg;
+
+    const restartText = this.add.text(0, panelHeight / 2 - 60, '🔄 重新开始', { ...infoStyle, fontStyle: 'bold', fontSize: '20px' });
+    restartText.setOrigin(0.5);
+
+    this.resultPanel.add([restartBg, restartText]);
+
+    restartBg.on('pointerdown', () => {
+      this.soundManager.playClick();
+      this.closeResultScreen();
+      this.restartGame();
+    });
+
+    restartBg.on('pointerover', () => {
+      restartBg.setFillStyle(0x2980B9);
+    });
+
+    restartBg.on('pointerout', () => {
+      restartBg.setFillStyle(0x3498DB);
     });
   }
 
   destroy(): void {
+    this.closeResultScreen();
     this.hook.destroy();
     this.mineralManager.destroy();
     this.soundManager.destroy();

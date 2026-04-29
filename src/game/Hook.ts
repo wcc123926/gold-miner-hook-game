@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { degToRad, radToDeg } from '../utils';
+import { degToRad } from '../utils';
 
 export class Hook {
   private scene: Phaser.Scene;
@@ -13,6 +13,9 @@ export class Hook {
   
   private rope!: Phaser.GameObjects.Line;
   private hookSprite!: Phaser.GameObjects.Arc;
+  
+  private trajectoryLine!: Phaser.GameObjects.Line;
+  private trajectoryEnd!: Phaser.GameObjects.Arc;
   
   private currentLength: number = 0;
   private maxLength: number = 400;
@@ -35,6 +38,18 @@ export class Hook {
   }
 
   private createGraphics(): void {
+    this.trajectoryLine = this.scene.add.line(
+      this.anchorX, this.anchorY,
+      0, 0, 0, 0,
+      0xFFFFFF, 0.4
+    );
+    this.trajectoryLine.setLineWidth(2, 10);
+    this.trajectoryLine.setOrigin(0, 0);
+    this.trajectoryLine.setAlpha(0.6);
+
+    this.trajectoryEnd = this.scene.add.circle(0, 0, 6, 0xFFFFFF, 0.4);
+    this.trajectoryEnd.setStrokeStyle(2, 0xFFFFFF, 0.6);
+
     this.rope = this.scene.add.line(
       this.anchorX, this.anchorY,
       0, 0, 0, 0,
@@ -43,8 +58,8 @@ export class Hook {
     this.rope.setLineWidth(3);
     this.rope.setOrigin(0, 0);
 
-    this.hookSprite = this.scene.add.circle(0, 0, 8, 0x333333);
-    this.hookSprite.setStrokeStyle(2, 0x666666);
+    this.hookSprite = this.scene.add.circle(0, 0, 10, 0x333333);
+    this.hookSprite.setStrokeStyle(3, 0xFFD700);
     
     this.updateHookPosition();
   }
@@ -56,6 +71,16 @@ export class Hook {
 
     this.rope.setTo(0, 0, Math.sin(rad) * this.currentLength, Math.cos(rad) * this.currentLength);
     this.hookSprite.setPosition(hookX, hookY);
+
+    if (!this.isShooting && !this.isReturning) {
+      const previewLength = this.maxLength;
+      const endX = this.anchorX + Math.sin(rad) * previewLength;
+      const endY = this.anchorY + Math.cos(rad) * previewLength;
+      
+      this.trajectoryLine.setTo(0, 0, Math.sin(rad) * previewLength, Math.cos(rad) * previewLength);
+      this.trajectoryEnd.setPosition(endX, endY);
+      this.trajectoryLine.setAlpha(0.5 + Math.sin(Date.now() / 300) * 0.2);
+    }
   }
 
   public update(): void {
@@ -83,6 +108,9 @@ export class Hook {
     this.currentReturnSpeed = baseReturnSpeed;
     this.onHookReturn = onHookReturn;
     this.onMiss = onMiss;
+    
+    this.trajectoryLine.setAlpha(0);
+    this.trajectoryEnd.setAlpha(0);
   }
 
   public updateShoot(): void {
@@ -128,6 +156,9 @@ export class Hook {
     const weight = this.attachedMineralWeight;
     this.attachedMineralValue = 0;
     this.attachedMineralWeight = 0;
+    
+    this.trajectoryLine.setAlpha(0.5);
+    this.trajectoryEnd.setAlpha(0.4);
     this.updateHookPosition();
     
     if (this.onHookReturn) {
@@ -156,6 +187,8 @@ export class Hook {
   }
 
   public destroy(): void {
+    this.trajectoryLine.destroy();
+    this.trajectoryEnd.destroy();
     this.rope.destroy();
     this.hookSprite.destroy();
   }
