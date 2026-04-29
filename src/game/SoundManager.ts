@@ -2,11 +2,9 @@ import Phaser from 'phaser';
 import { MineralType } from '../types';
 
 export class SoundManager {
-  private scene: Phaser.Scene;
   private sounds: Map<string, Phaser.Sound.BaseSound> = new Map();
 
-  constructor(scene: Phaser.Scene) {
-    this.scene = scene;
+  constructor(_scene: Phaser.Scene) {
     this.createSoundPlaceholders();
   }
 
@@ -63,10 +61,14 @@ export class SoundManager {
 
   public playCollect(type: MineralType): void {
     switch (type) {
-      case MineralType.GOLD:
+      case MineralType.GOLD_SMALL:
+      case MineralType.GOLD_MEDIUM:
+      case MineralType.GOLD_LARGE:
         this.play('collect_gold');
         break;
-      case MineralType.STONE:
+      case MineralType.STONE_SMALL:
+      case MineralType.STONE_MEDIUM:
+      case MineralType.STONE_LARGE:
         this.play('collect_stone');
         break;
       case MineralType.DIAMOND:

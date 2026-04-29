@@ -1,13 +1,15 @@
 import Phaser from 'phaser';
-import { Hook } from '../game/Hook';
+import { Hook, HookState } from '../game/Hook';
 import { MineralManager } from '../game/MineralManager';
 import { SoundManager } from '../game/SoundManager';
-import { GameState, LevelConfig, LEVEL_CONFIGS, Mineral, MineralType, MINERAL_CONFIGS } from '../types';
+import { Miner } from '../game/Miner';
+import { GameState, LevelConfig, LEVEL_CONFIGS, Mineral, MineralType } from '../types';
 
 export class GameScene extends Phaser.Scene {
   private hook!: Hook;
   private mineralManager!: MineralManager;
   private soundManager!: SoundManager;
+  private miner!: Miner;
   
   private gameState!: GameState;
   private currentLevelConfig!: LevelConfig;
@@ -23,25 +25,23 @@ export class GameScene extends Phaser.Scene {
   
   private controlButtons!: Phaser.GameObjects.Container;
   private shootButton!: Phaser.GameObjects.Rectangle;
-  private shootButtonText!: Phaser.GameObjects.Text;
   private restartButton!: Phaser.GameObjects.Rectangle;
-  private restartButtonText!: Phaser.GameObjects.Text;
   
   private resultOverlay!: Phaser.GameObjects.Rectangle | null;
   private resultPanel!: Phaser.GameObjects.Container | null;
-  private resultRestartButton!: Phaser.GameObjects.Rectangle | null;
-  private resultNextButton!: Phaser.GameObjects.Rectangle | null;
   
   private scorePopupTween: Phaser.Tweens.Tween | null = null;
   private scorePopupText: Phaser.GameObjects.Text | null = null;
+  
+  private backgroundElements: Phaser.GameObjects.GameObject[] = [];
 
   constructor() {
     super('GameScene');
   }
 
   init(data: { level?: number }): void {
-    const level = data.level || 1;
-    const levelIndex = Math.min(level - 1, LEVEL_CONFIGS.length - 1);
+    const level: number = data.level || 1;
+    const levelIndex: number = Math.min(level - 1, LEVEL_CONFIGS.length - 1);
     this.currentLevelConfig = LEVEL_CONFIGS[levelIndex];
     
     this.gameState = {
@@ -55,8 +55,7 @@ export class GameScene extends Phaser.Scene {
     
     this.resultOverlay = null;
     this.resultPanel = null;
-    this.resultRestartButton = null;
-    this.resultNextButton = null;
+    this.backgroundElements = [];
   }
 
   create(): void {
@@ -64,6 +63,7 @@ export class GameScene extends Phaser.Scene {
     this.createTopPanel();
     this.createMineralManager();
     this.createHook();
+    this.createMiner();
     this.createSoundManager();
     this.createControlButtons();
     this.createInputHandlers();
@@ -72,33 +72,98 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createBackground(): void {
-    const width = this.scale.width;
-    const height = this.scale.height;
+    const width: number = this.scale.width;
+    const height: number = this.scale.height;
 
-    const skyGradient = this.add.graphics();
-    skyGradient.fillGradientStyle(0x87CEEB, 0x4682B4, 0x4682B4, 0x87CEEB, 1);
+    const skyGradient: Phaser.GameObjects.Graphics = this.add.graphics();
+    skyGradient.fillGradientStyle(0x87CEEB, 0x5DADE2, 0x5DADE2, 0x87CEEB, 1);
     skyGradient.fillRect(0, 0, width, 85);
+    this.backgroundElements.push(skyGradient);
 
-    const groundGradient = this.add.graphics();
-    groundGradient.fillGradientStyle(0x8B4513, 0x654321, 0x654321, 0x8B4513, 1);
+    const sun: Phaser.GameObjects.Arc = this.add.circle(width - 80, 50, 30, 0xFFD700);
+    sun.setAlpha(0.8);
+    const sunGlow: Phaser.GameObjects.Arc = this.add.circle(width - 80, 50, 45, 0xFFFF00);
+    sunGlow.setAlpha(0.3);
+    this.backgroundElements.push(sun, sunGlow);
+
+    const clouds: Phaser.GameObjects.Arc[] = [];
+    for (let i: number = 0; i < 3; i++) {
+      const cloudX: number = 100 + i * 250 + Math.random() * 50;
+      const cloudY: number = 30 + Math.random() * 30;
+      const cloud1: Phaser.GameObjects.Arc = this.add.circle(cloudX, cloudY, 20, 0xFFFFFF);
+      const cloud2: Phaser.GameObjects.Arc = this.add.circle(cloudX + 20, cloudY - 5, 25, 0xFFFFFF);
+      const cloud3: Phaser.GameObjects.Arc = this.add.circle(cloudX + 40, cloudY, 22, 0xFFFFFF);
+      const cloud4: Phaser.GameObjects.Arc = this.add.circle(cloudX + 20, cloudY + 10, 18, 0xFFFFFF);
+      cloud1.setAlpha(0.9);
+      cloud2.setAlpha(0.9);
+      cloud3.setAlpha(0.9);
+      cloud4.setAlpha(0.9);
+      clouds.push(cloud1, cloud2, cloud3, cloud4);
+    }
+    this.backgroundElements.push(...clouds);
+
+    const groundGradient: Phaser.GameObjects.Graphics = this.add.graphics();
+    groundGradient.fillGradientStyle(0x8B4513, 0x654321, 0x4A2F1A, 0x8B4513, 1);
     groundGradient.fillRect(0, 85, width, height - 85);
+    this.backgroundElements.push(groundGradient);
 
-    const mineBorder = this.add.graphics();
+    for (let i: number = 0; i < 20; i++) {
+      const rockX: number = Math.random() * width;
+      const rockY: number = 85 + Math.random() * (height - 85);
+      const rockSize: number = 3 + Math.random() * 8;
+      const rock: Phaser.GameObjects.Arc = this.add.circle(rockX, rockY, rockSize, 0x3E2723);
+      rock.setAlpha(0.3 + Math.random() * 0.3);
+      this.backgroundElements.push(rock);
+    }
+
+    for (let layer: number = 0; layer < 3; layer++) {
+      const layerY: number = 150 + layer * 120;
+      const layerAlpha: number = 0.15 - layer * 0.04;
+      
+      const layerBg: Phaser.GameObjects.Graphics = this.add.graphics();
+      layerBg.fillStyle(0x2E1B0F, layerAlpha);
+      layerBg.fillRect(0, layerY, width, 100);
+      this.backgroundElements.push(layerBg);
+      
+      for (let i: number = 0; i < 8; i++) {
+        const veinX: number = Math.random() * width;
+        const veinWidth: number = 30 + Math.random() * 60;
+        const vein: Phaser.GameObjects.Rectangle = this.add.rectangle(veinX, layerY + 50, veinWidth, 8, 0x6B4423);
+        vein.setAlpha(layerAlpha + 0.1);
+        this.backgroundElements.push(vein);
+      }
+    }
+
+    const mineBorder: Phaser.GameObjects.Graphics = this.add.graphics();
     mineBorder.lineStyle(4, 0x5D4037, 1);
     mineBorder.strokeRect(10, 85, width - 20, height - 200);
+    this.backgroundElements.push(mineBorder);
 
-    const mineCorner = this.add.graphics();
+    const mineCorner: Phaser.GameObjects.Graphics = this.add.graphics();
     mineCorner.fillStyle(0x4E342E, 1);
     mineCorner.fillRect(0, 0, width, 85);
     mineCorner.fillRect(0, height - 115, width, 115);
+    this.backgroundElements.push(mineCorner);
 
-    const topBorder = this.add.graphics();
+    for (let i: number = 0; i < 3; i++) {
+      const supportX: number = 100 + i * 300;
+      const supportLeft: Phaser.GameObjects.Rectangle = this.add.rectangle(supportX, 70, 8, 30, 0x8B4513);
+      const supportRight: Phaser.GameObjects.Rectangle = this.add.rectangle(supportX + 60, 70, 8, 30, 0x8B4513);
+      const supportTop: Phaser.GameObjects.Rectangle = this.add.rectangle(supportX + 30, 55, 70, 10, 0xA0522D);
+      supportLeft.setStrokeStyle(2, 0x654321);
+      supportRight.setStrokeStyle(2, 0x654321);
+      supportTop.setStrokeStyle(2, 0x654321);
+      this.backgroundElements.push(supportLeft, supportRight, supportTop);
+    }
+
+    const topBorder: Phaser.GameObjects.Graphics = this.add.graphics();
     topBorder.lineStyle(2, 0xF39C12, 1);
     topBorder.strokeRect(5, 5, width - 10, 75);
+    this.backgroundElements.push(topBorder);
   }
 
   private createTopPanel(): void {
-    const width = this.scale.width;
+    const width: number = this.scale.width;
 
     this.topPanel = this.add.container(0, 0);
 
@@ -109,14 +174,13 @@ export class GameScene extends Phaser.Scene {
       fontStyle: 'bold'
     };
 
-    const restartBg = this.add.rectangle(width - 85, 42, 150, 50, 0xE74C3C);
+    const restartBg: Phaser.GameObjects.Rectangle = this.add.rectangle(width - 85, 42, 150, 50, 0xE74C3C);
     restartBg.setStrokeStyle(3, 0xC0392B);
     restartBg.setInteractive();
     this.restartButton = restartBg;
 
-    const restartText = this.add.text(width - 85, 42, '重新开始', { ...style, fontSize: '18px' });
+    const restartText: Phaser.GameObjects.Text = this.add.text(width - 85, 42, '重新开始', { ...style, fontSize: '18px' });
     restartText.setOrigin(0.5);
-    this.restartButtonText = restartText;
 
     this.topPanel.add([restartBg, restartText]);
 
@@ -146,8 +210,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createMineralManager(): void {
-    const width = this.scale.width;
-    const height = this.scale.height;
+    const width: number = this.scale.width;
+    const height: number = this.scale.height;
 
     this.mineralManager = new MineralManager(this, {
       x: 20,
@@ -160,8 +224,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createHook(): void {
-    const width = this.scale.width;
+    const width: number = this.scale.width;
     this.hook = new Hook(this, width / 2, 85);
+  }
+
+  private createMiner(): void {
+    const width: number = this.scale.width;
+    this.miner = new Miner(this, width / 2 - 60, 65, this.hook);
   }
 
   private createSoundManager(): void {
@@ -169,8 +238,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createControlButtons(): void {
-    const width = this.scale.width;
-    const height = this.scale.height;
+    const width: number = this.scale.width;
+    const height: number = this.scale.height;
 
     this.controlButtons = this.add.container(0, 0);
 
@@ -181,16 +250,15 @@ export class GameScene extends Phaser.Scene {
       fontStyle: 'bold'
     };
 
-    const shootBg = this.add.rectangle(width / 2, height - 55, width - 40, 80, 0x27AE60);
+    const shootBg: Phaser.GameObjects.Rectangle = this.add.rectangle(width / 2, height - 55, width - 40, 80, 0x27AE60);
     shootBg.setStrokeStyle(4, 0x2ECC71);
     shootBg.setInteractive();
 
-    const shootText = this.add.text(width / 2, height - 55, '🎯 发射钩子', buttonStyle);
+    const shootText: Phaser.GameObjects.Text = this.add.text(width / 2, height - 55, '🎯 发射钩子', buttonStyle);
     shootText.setOrigin(0.5);
 
     this.controlButtons.add([shootBg, shootText]);
     this.shootButton = shootBg;
-    this.shootButtonText = shootText;
   }
 
   private createInputHandlers(): void {
@@ -235,12 +303,16 @@ export class GameScene extends Phaser.Scene {
     if (!this.gameState.isPlaying || this.hook.isActive()) return;
 
     this.soundManager.playShoot();
+    this.miner.onHookShoot();
+    
     this.hook.shoot(
       (value: number, weight: number) => {
         console.log('Hook returned with value:', value, 'weight:', weight);
+        this.miner.onHookReturned();
       },
       () => {
         console.log('Hook missed');
+        this.miner.onHookReturned();
       },
       this.currentLevelConfig.hookSpeed,
       this.currentLevelConfig.hookReturnSpeed
@@ -271,12 +343,18 @@ export class GameScene extends Phaser.Scene {
     if (!this.gameState.isPlaying) return;
 
     this.hook.update();
+    this.miner.update();
     
     if (this.hook.isActive()) {
       this.hook.updateShoot();
       
-      const hookPos = this.hook.getHookPosition();
-      const hitMineral = this.mineralManager.checkCollision(hookPos.x, hookPos.y);
+      const hookState: HookState = this.hook.getState();
+      if (hookState === HookState.RETURNING) {
+        this.miner.onHookReturning(this.hook['attachedMineralWeight'] > 0);
+      }
+      
+      const hookPos: { x: number; y: number } = this.hook.getHookPosition();
+      const hitMineral: Mineral | null = this.mineralManager.checkCollision(hookPos.x, hookPos.y);
       
       if (hitMineral) {
         this.handleMineralCollision(hitMineral);
@@ -317,8 +395,8 @@ export class GameScene extends Phaser.Scene {
       this.scorePopupTween.stop();
     }
 
-    const text = value >= 0 ? `+${value}` : `${value}`;
-    const color = value >= 0 ? '#00FF00' : '#FF0000';
+    const text: string = value >= 0 ? `+${value}` : `${value}`;
+    const color: string = value >= 0 ? '#00FF00' : '#FF0000';
 
     this.scorePopupText = this.add.text(x, y, text, {
       fontFamily: 'Arial',
@@ -334,8 +412,8 @@ export class GameScene extends Phaser.Scene {
     this.scorePopupTween = this.tweens.add({
       targets: this.scorePopupText,
       y: y - 80,
-      alpha: 0,
-      scale: 1.5,
+      alpha: { from: 1, to: 0 },
+      scale: { from: 1, to: 1.5 },
       duration: 1200,
       ease: 'Power2',
       onComplete: () => {
@@ -383,8 +461,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private showResultScreen(title: string, isWin: boolean): void {
-    const width = this.scale.width;
-    const height = this.scale.height;
+    const width: number = this.scale.width;
+    const height: number = this.scale.height;
 
     this.resultOverlay = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.85);
     this.resultOverlay.setDepth(200);
@@ -393,10 +471,10 @@ export class GameScene extends Phaser.Scene {
     this.resultPanel = this.add.container(width / 2, height / 2);
     this.resultPanel.setDepth(201);
 
-    const panelWidth = Math.min(400, width - 40);
-    const panelHeight = isWin ? 280 : 220;
+    const panelWidth: number = Math.min(400, width - 40);
+    const panelHeight: number = isWin ? 280 : 220;
 
-    const panelBg = this.add.rectangle(0, 0, panelWidth, panelHeight, 0x2C3E50);
+    const panelBg: Phaser.GameObjects.Rectangle = this.add.rectangle(0, 0, panelWidth, panelHeight, 0x2C3E50);
     panelBg.setStrokeStyle(6, isWin ? 0x2ECC71 : 0xE74C3C);
     this.resultPanel.add(panelBg);
 
@@ -407,7 +485,7 @@ export class GameScene extends Phaser.Scene {
       fontStyle: 'bold'
     };
 
-    const titleText = this.add.text(0, -panelHeight / 2 + 50, title, titleStyle);
+    const titleText: Phaser.GameObjects.Text = this.add.text(0, -panelHeight / 2 + 50, title, titleStyle);
     titleText.setOrigin(0.5);
     this.resultPanel.add(titleText);
 
@@ -417,7 +495,7 @@ export class GameScene extends Phaser.Scene {
       color: '#FFFFFF'
     };
 
-    const scoreInfo = this.add.text(
+    const scoreInfo: Phaser.GameObjects.Text = this.add.text(
       0, -panelHeight / 2 + 100,
       `得分: ${this.gameState.score} / 目标: ${this.currentLevelConfig.targetScore}`,
       infoStyle
@@ -425,16 +503,15 @@ export class GameScene extends Phaser.Scene {
     scoreInfo.setOrigin(0.5);
     this.resultPanel.add(scoreInfo);
 
-    const buttonWidth = 140;
-    const buttonHeight = 50;
-    const buttonY = panelHeight / 2 - 50;
+    const buttonWidth: number = 140;
+    const buttonHeight: number = 50;
+    const buttonY: number = panelHeight / 2 - 50;
 
-    const restartBg = this.add.rectangle(-panelWidth / 4, buttonY, buttonWidth, buttonHeight, 0xE74C3C);
+    const restartBg: Phaser.GameObjects.Rectangle = this.add.rectangle(-panelWidth / 4, buttonY, buttonWidth, buttonHeight, 0xE74C3C);
     restartBg.setStrokeStyle(4, 0xC0392B);
     restartBg.setInteractive();
-    this.resultRestartButton = restartBg;
 
-    const restartText = this.add.text(-panelWidth / 4, buttonY, '重新开始', { ...infoStyle, fontStyle: 'bold' });
+    const restartText: Phaser.GameObjects.Text = this.add.text(-panelWidth / 4, buttonY, '重新开始', { ...infoStyle, fontStyle: 'bold' });
     restartText.setOrigin(0.5);
 
     this.resultPanel.add([restartBg, restartText]);
@@ -454,12 +531,11 @@ export class GameScene extends Phaser.Scene {
     });
 
     if (isWin) {
-      const nextBg = this.add.rectangle(panelWidth / 4, buttonY, buttonWidth, buttonHeight, 0x3498DB);
+      const nextBg: Phaser.GameObjects.Rectangle = this.add.rectangle(panelWidth / 4, buttonY, buttonWidth, buttonHeight, 0x3498DB);
       nextBg.setStrokeStyle(4, 0x2980B9);
       nextBg.setInteractive();
-      this.resultNextButton = nextBg;
 
-      const nextText = this.add.text(panelWidth / 4, buttonY, '下一关', { ...infoStyle, fontStyle: 'bold' });
+      const nextText: Phaser.GameObjects.Text = this.add.text(panelWidth / 4, buttonY, '下一关', { ...infoStyle, fontStyle: 'bold' });
       nextText.setOrigin(0.5);
 
       this.resultPanel.add([nextBg, nextText]);
@@ -489,8 +565,6 @@ export class GameScene extends Phaser.Scene {
       this.resultOverlay.destroy();
       this.resultOverlay = null;
     }
-    this.resultRestartButton = null;
-    this.resultNextButton = null;
   }
 
   private restartGame(): void {
@@ -499,8 +573,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private nextLevel(): void {
-    const nextLevel = this.gameState.currentLevel + 1;
-    const hasMoreLevels = nextLevel <= LEVEL_CONFIGS.length;
+    const nextLevel: number = this.gameState.currentLevel + 1;
+    const hasMoreLevels: boolean = nextLevel <= LEVEL_CONFIGS.length;
     
     if (hasMoreLevels) {
       this.scene.start('GameScene', { level: nextLevel });
@@ -512,8 +586,8 @@ export class GameScene extends Phaser.Scene {
   private showFinalWinScreen(): void {
     this.closeResultScreen();
     
-    const width = this.scale.width;
-    const height = this.scale.height;
+    const width: number = this.scale.width;
+    const height: number = this.scale.height;
 
     this.resultOverlay = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.9);
     this.resultOverlay.setDepth(200);
@@ -522,10 +596,10 @@ export class GameScene extends Phaser.Scene {
     this.resultPanel = this.add.container(width / 2, height / 2);
     this.resultPanel.setDepth(201);
 
-    const panelWidth = Math.min(450, width - 40);
-    const panelHeight = 320;
+    const panelWidth: number = Math.min(450, width - 40);
+    const panelHeight: number = 320;
 
-    const panelBg = this.add.rectangle(0, 0, panelWidth, panelHeight, 0x2C3E50);
+    const panelBg: Phaser.GameObjects.Rectangle = this.add.rectangle(0, 0, panelWidth, panelHeight, 0x2C3E50);
     panelBg.setStrokeStyle(6, 0xF39C12);
     this.resultPanel.add(panelBg);
 
@@ -536,7 +610,7 @@ export class GameScene extends Phaser.Scene {
       fontStyle: 'bold'
     };
 
-    const titleText = this.add.text(0, -panelHeight / 2 + 60, '🏆 全部通关！🏆', titleStyle);
+    const titleText: Phaser.GameObjects.Text = this.add.text(0, -panelHeight / 2 + 60, '🏆 全部通关！🏆', titleStyle);
     titleText.setOrigin(0.5);
     this.resultPanel.add(titleText);
 
@@ -546,24 +620,25 @@ export class GameScene extends Phaser.Scene {
       color: '#FFFFFF'
     };
 
-    const lines = [
+    const lines: string[] = [
       '恭喜你完成了所有关卡！',
       `最终得分: ${this.gameState.score}`,
       `总关卡数: ${LEVEL_CONFIGS.length}`
     ];
 
-    lines.forEach((line, index) => {
-      const text = this.add.text(0, -panelHeight / 2 + 110 + index * 35, line, infoStyle);
-      text.setOrigin(0.5);
-      this.resultPanel.add(text);
-    });
+    if (this.resultPanel) {
+      for (let i: number = 0; i < lines.length; i++) {
+        const text: Phaser.GameObjects.Text = this.add.text(0, -panelHeight / 2 + 110 + i * 35, lines[i], infoStyle);
+        text.setOrigin(0.5);
+        this.resultPanel.add(text);
+      }
+    }
 
-    const restartBg = this.add.rectangle(0, panelHeight / 2 - 60, 180, 55, 0x3498DB);
+    const restartBg: Phaser.GameObjects.Rectangle = this.add.rectangle(0, panelHeight / 2 - 60, 180, 55, 0x3498DB);
     restartBg.setStrokeStyle(4, 0x2980B9);
     restartBg.setInteractive();
-    this.resultRestartButton = restartBg;
 
-    const restartText = this.add.text(0, panelHeight / 2 - 60, '🔄 重新开始', { ...infoStyle, fontStyle: 'bold', fontSize: '20px' });
+    const restartText: Phaser.GameObjects.Text = this.add.text(0, panelHeight / 2 - 60, '🔄 重新开始', { ...infoStyle, fontStyle: 'bold', fontSize: '20px' });
     restartText.setOrigin(0.5);
 
     this.resultPanel.add([restartBg, restartText]);
@@ -588,9 +663,9 @@ export class GameScene extends Phaser.Scene {
     this.hook.destroy();
     this.mineralManager.destroy();
     this.soundManager.destroy();
+    this.miner.destroy();
     if (this.timerEvent) {
       this.timerEvent.destroy();
     }
-    super.destroy();
   }
 }
